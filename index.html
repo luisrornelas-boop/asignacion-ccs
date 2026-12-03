@@ -134,6 +134,9 @@ table{border-collapse:collapse}
 .cs.no{background:var(--bad);border-color:var(--bad);color:#fff}
 .cs.unk{color:var(--muted);font-weight:500}
 .cs small{display:block;font-weight:500;font-size:10px}
+.pd{display:block;margin:1px auto 0;border:0;background:none;padding:0;color:var(--muted);font-size:10px;cursor:pointer}
+.cdate{display:block;width:124px;margin:0 auto;font:500 12px var(--body)}
+.mx th select{display:block;margin:0 auto;font:500 12px var(--body)}
 .help{max-width:860px}
 .help h3{margin:14px 0 4px;font:700 17px var(--display);letter-spacing:.04em;text-transform:uppercase}
 .help p,.help li{margin:3px 0;line-height:1.5}
@@ -239,7 +242,7 @@ const SPECIAL = [['rest','Descansos','Sin trabajo ese día'],['alm','Almacén','
 let db=null, canWrite=true, cfg=null, cfgState='loading';
 const daysDocs=new Map(), weeksDocs=new Map(), pendDocs=new Map();
 let boardView=(window.innerWidth<720?'day':'week'), dayIdx=null, pfilter='pend';
-let tab='board', weekStart=null, pinned=true, showInactive=false, showAllClients=false, showAlerts=false, showAdd=false, dragging=null, pendingRender=false;
+let tab='board', weekStart=null, pinned=true, showInactive=false, showAllClients=false, showAlerts=false, showAdd=false, editDate=null, dragging=null, pendingRender=false;
 const app=document.getElementById('app');
 
 /* ---------- utilidades ---------- */
@@ -261,7 +264,11 @@ function confirmBox(title,text,okText){return new Promise(res=>{const m=document
 const person=id=>cfg.people.find(p=>p.id===id);
 const project=id=>cfg.projects.find(p=>p.id===id);
 const clientOf=id=>{const p=project(id);return p?cfg.clients.find(c=>c.id===p.c):null};
-function courseStatus(pid,cid){const c=cfg.clients.find(x=>x.id===cid);if(!c||!c.q)return 'na';const r=(cfg.courses[cid]||{})[pid];return r?(r.ok?'ok':'no'):'unk'}
+function courseStatus(pid,cid,day){const c=cfg.clients.find(x=>x.id===cid);if(!c||!c.q)return 'na';const r=(cfg.courses[cid]||{})[pid];if(!r||!r.ok)return 'no';return isDate(r.f)&&addMonths(r.f,12)<(day||iso(new Date()))?'exp':'ok'}
+function isDate(s){return /^20\d\d-\d\d-\d\d$/.test(s||'')}
+function missing(pid,cid,day){const s=courseStatus(pid,cid,day);return s==='no'||s==='exp'}
+function cmode(cid){const c=cfg.clients.find(x=>x.id===cid);return (c&&c.mode)||cfg.mode||'warn'}
+function courseDate(c){if(isDate(c.f))return c.f;const n={};Object.values(cfg.courses[c.id]||{}).forEach(r=>{if(r.ok&&isDate(r.f))n[r.f]=(n[r.f]||0)+1});return Object.keys(n).sort((a,b)=>n[b]-n[a]||(a<b?1:-1))[0]||''}
 function emptyDay(d){return{d,cells:{},rest:[],alm:[],cur:[],fal:[],inf:[],ord:{}}}
 function normDay(o){const al=(cfg&&cfg.alias)||{};const fix=l=>{const r=[];(l||[]).forEach(id=>{id=al[id]||id;if(!r.includes(id))r.push(id)});return r};Object.values(o.cells).forEach(c=>{c.p=fix(c.p)});['rest','alm','cur','fal'].forEach(k=>o[k]=fix(o[k]));return o}
 function dayOf(d){const x=daysDocs.get(d);return normDay(x?clone(Object.assign(emptyDay(d),x)):emptyDay(d))}
@@ -280,7 +287,7 @@ function place(day,date,kind,id,cont,opt){opt=opt||{};
   if(cont==='free'){removeEverywhere(day,kind,id);return{ok:true}}
   if(kind!=='p'&&!cont.startsWith('c:'))return{ok:false,msg:'Las máquinas y camionetas solo van dentro de un proyecto.'};
   if(kind==='m'){const m=cfg.machines.find(x=>x.id===id);if(m&&m.from&&date<m.from)return{ok:false,msg:`${m.n} llega el ${pdate(m.from).getDate()} de ${MONTHS[pdate(m.from).getMonth()]}.`}}
-  if(kind==='p'&&cont.startsWith('c:')){const pr=project(cont.slice(2));if(pr&&courseStatus(id,pr.c)==='no'&&cfg.mode==='block'){return{ok:false,msg:`${person(id).n} no tiene el curso de ${pr.c.toUpperCase()}. Quita el bloqueo en Cursos si quieres permitirlo.`}}}
+  if(kind==='p'&&cont.startsWith('c:')){const pr=project(cont.slice(2));if(pr&&missing(id,pr.c,date)&&cmode(pr.c)==='block'){return{ok:false,msg:`${person(id).n} ${courseStatus(id,pr.c,date)==='exp'?'tiene vencido':'no tiene'} el curso de ${pr.c.toUpperCase()} y ese cliente no deja ponerlo.`}}}
   if(kind==='p'&&cont.startsWith('c:')&&(opt.extra||(opt.from&&opt.from.startsWith('c:')))){
     const k=cont.slice(2);let o=orderOf(day,id);
     ['rest','alm','cur','fal'].forEach(s=>day[s]=day[s].filter(x=>x!==id));
@@ -341,7 +348,7 @@ function move(m){
   if(!r.ok){toast(r.msg);return}
   if(!same&&!m.copy&&m.srcCont!=='free'){const src=dayOf(m.srcDay);const l=listOf(src,m.srcCont,m.kind);const i=l.indexOf(m.id);if(i>=0)l.splice(i,1);if(m.srcCont.startsWith('c:'))src.inf=(src.inf||[]).filter(k=>k!==m.srcCont.slice(2));saveDay(m.srcDay,src)}
   saveDay(m.dstDay,test);
-  if(m.kind==='p'&&m.dstCont.startsWith('c:')){const pr=project(m.dstCont.slice(2));if(pr&&courseStatus(m.id,pr.c)==='no')toast(`${person(m.id).n} no tiene registrado el curso de ${pr.c.toUpperCase()}.`)
+  if(m.kind==='p'&&m.dstCont.startsWith('c:')){const pr=project(m.dstCont.slice(2));if(pr&&missing(m.id,pr.c,m.dstDay))toast(`${person(m.id).n} ${courseStatus(m.id,pr.c,m.dstDay)==='exp'?'tiene vencido':'no tiene registrado'} el curso de ${pr.c.toUpperCase()}.`)
     else if(same&&m.copy&&cellsOf(test,m.id).length>1)toast(`${person(m.id).n} va a dos trabajos ese día. Toca el número para cambiar el orden.`)}
   render()}
 function rotateOrd(d,id){const x=dayOf(d);const o=orderOf(x,id);if(o.length<2)return;o.unshift(o.pop());x.ord=x.ord||{};x.ord[id]=o;saveDay(d,x);render()}
@@ -372,7 +379,7 @@ async function removeRow(pid){
   saveWeek(weekStart,{rows:rowsOf(weekStart).filter(x=>x!==pid),n:weekNo(weekStart)});render()}
 function weekAlerts(){
   const out=[];weekDays(weekStart).forEach(d=>{const day=dayOf(d);Object.entries(day.cells).forEach(([k,c])=>{const pr=project(k);if(!pr)return;
-    (c.p||[]).forEach(id=>{if(courseStatus(id,pr.c)==='no')out.push({lvl:'bad',t:`${DOW[pdate(d).getDay()]} ${pdate(d).getDate()}: ${person(id).n} en ${pr.n} sin curso ${pr.c}`})});
+    (c.p||[]).forEach(id=>{if(missing(id,pr.c,d))out.push({lvl:'bad',t:`${DOW[pdate(d).getDay()]} ${pdate(d).getDate()}: ${person(id).n} en ${pr.n} ${courseStatus(id,pr.c,d)==='exp'?'con curso vencido':'sin curso'} ${pr.c}`})});
     if((day.inf||[]).includes(k))out.push({lvl:'warn',t:`${DOW[pdate(d).getDay()]} ${pdate(d).getDate()}: ${pr.n} se dedujo de días anteriores (el Excel no tenía el nombre)`})})});
   return out}
 
@@ -380,19 +387,18 @@ function weekAlerts(){
 function addMonths(s,m){const d=pdate(s);d.setMonth(d.getMonth()+m);return iso(d)}
 function daysBetween(a,b){return Math.round((pdate(b)-pdate(a))/86400000)}
 function fmtD(s){const d=pdate(s);return d.getDate()+' '+MONTHS[d.getMonth()].slice(0,3)+' '+d.getFullYear()}
-function vigOf(c){return c.vig===0?0:(+c.vig||12)}
 function expiring(){
   const today=iso(new Date());const out=[];
-  cfg.clients.forEach(c=>{if(!c.q)return;const vg=vigOf(c);if(!vg)return;const cr=cfg.courses[c.id]||{};
+  cfg.clients.forEach(c=>{if(!c.q)return;const cr=cfg.courses[c.id]||{};
     cfg.people.forEach(p=>{if(!p.a)return;const r=cr[p.id];if(!r||!r.ok||!/^\d{4}-\d{2}-\d{2}$/.test(r.f||''))return;
-      const ven=addMonths(r.f,vg),left=daysBetween(today,ven);
+      const ven=addMonths(r.f,12),left=daysBetween(today,ven);
       if(left<=30)out.push({p,c,f:r.f,ven,left,lvl:left<0?'exp':left<=15?'d15':'m1'})})});
   return out.sort((a,b)=>a.left-b.left)}
 function expCard(){
   const ex=expiring();const soon=ex.filter(x=>x.left>=0),old=ex.filter(x=>x.left<0);
   const tr=x=>`<tr><td><span class="chip p st" style="--h:${x.p.h}">${esc(x.p.n)}</span></td><td>${esc(x.c.n)}</td><td>${fmtD(x.f)}</td><td>${fmtD(x.ven)}</td><td class="st-${x.lvl}">${x.left<0?`Venció hace ${-x.left} día${x.left===-1?'':'s'}`:x.left===0?'Vence hoy':`Vence en ${x.left} día${x.left===1?'':'s'}`}${x.lvl==='d15'?' · aviso de 15 días':x.lvl==='m1'?' · aviso de 1 mes':''}</td></tr>`;
   const tbl=l=>`<div class="mx"><table><thead><tr><th>Persona</th><th>Cliente</th><th>Curso del</th><th>Vence</th><th>Estado</th></tr></thead><tbody>${l.map(tr).join('')}</tbody></table></div>`;
-  return `<div class="card"><h2>Cursos por vencer</h2><p>Avisa un mes antes y otra vez 15 días antes. La vigencia corre desde la fecha del curso y es de 12 meses salvo que la cambies por cliente en la tabla de abajo (0 = no vence). Solo cuenta personal activo, clientes que piden curso y celdas con fecha.</p>
+  return `<div class="card"><h2>Cursos por vencer</h2><p>Avisa un mes antes y otra vez 15 días antes. El curso vale 12 meses desde su fecha. Solo cuenta personal activo y clientes que piden curso.</p>
   ${soon.length?tbl(soon):'<p style="margin:4px 0"><b>Nada por vencer en los próximos 30 días.</b></p>'}
   ${old.length?`<details style="margin-top:10px"><summary><b>Ya vencidos (${old.length})</b>: revisa si hay que renovar o corregir la fecha</summary>${tbl(old)}</details>`:''}</div>`}
 
@@ -479,7 +485,7 @@ function renderPend(){
   ${cards||'<div class="card"><p style="margin:0">No hay proyectos en esta lista.</p></div>'}</div>`}
 
 /* ---------- vistas ---------- */
-function chipP(id,day,cont,n){const p=person(id);if(!p)return'';let flag='';if(cont.startsWith('c:')){const pr=project(cont.slice(2));if(pr&&courseStatus(id,pr.c)==='no')flag='<i class="flag" title="Sin curso"></i>'}
+function chipP(id,day,cont,n){const p=person(id);if(!p)return'';let flag='';if(cont.startsWith('c:')){const pr=project(cont.slice(2));if(pr&&missing(id,pr.c,day))flag='<i class="flag" title="Sin curso o vencido"></i>'}
   return `<div class="chip p ${p.r==='alm'?'alm':''}" style="--h:${p.h}" tabindex="0" data-kind="p" data-id="${esc(id)}" data-day="${day}" data-cont="${esc(cont)}"${n?` data-ord="${n}"`:''}>${esc(p.n)}${n?`<span class="ord" title="Orden del día: toca para cambiar">${CIRC[n]||n}</span>`:''}${flag}</div>`}
 function chipM(id,day,cont){const m=cfg.machines.find(x=>x.id===id);return m?`<div class="chip m" tabindex="0" data-kind="m" data-id="${esc(id)}" data-day="${day}" data-cont="${esc(cont)}">${esc(m.n)}</div>`:''}
 function chipV(id,day,cont){const v=cfg.vehicles.find(x=>x.id===id);return v?`<div class="chip v" tabindex="0" data-kind="v" data-id="${esc(id)}" data-day="${day}" data-cont="${esc(cont)}">${esc(v.n)}</div>`:''}
@@ -515,11 +521,16 @@ function renderBoard(){
   <div class="wrap" id="wrap"><div class="top">${top}</div>${body}<div class="dock ${pinned?'':'nofix'}">${dock}</div></div>`}
 function renderCourses(){
   const cl=cfg.clients.filter(c=>showAllClients||c.q);const ppl=cfg.people.filter(p=>showInactive||p.a);
-  const mx=`<div class="mx"><table><thead><tr><th>Persona</th>${cl.map(c=>`<th>${esc(c.n)}<label><input type="checkbox" data-act="req" data-id="${esc(c.id)}" ${c.q?'checked':''} ${canWrite?'':'disabled'}> pide curso</label>${c.q?`<label>vigencia <input type="number" class="vig" min="0" max="60" data-act="vig" data-id="${esc(c.id)}" value="${vigOf(c)}" ${canWrite?'':'disabled'} aria-label="Vigencia en meses de ${esc(c.n)}"> meses</label>`:''}</th>`).join('')}</tr></thead><tbody>${ppl.map(p=>`<tr><td><span class="chip p" style="--h:${p.h};cursor:default">${esc(p.n)}</span></td>${cl.map(c=>{const r=(cfg.courses[c.id]||{})[p.id];const st=!c.q&&!r?'':r?(r.ok?'ok':'no'):'unk';const lab=r?(r.ok?'Sí':'No'):'?';return `<td><button class="cs ${st||'unk'}" data-act="cs" data-p="${esc(p.id)}" data-c="${esc(c.id)}" ${canWrite?'':'disabled'} aria-label="${esc(p.n)} curso ${esc(c.n)}: ${lab}">${lab}${r&&r.f?`<small>${esc(r.f)}</small>`:''}</button></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const dis=canWrite?'':'disabled';
+  const th=c=>{const f=courseDate(c);return `<th>${esc(c.n)}<label><input type="checkbox" data-act="req" data-id="${esc(c.id)}" ${c.q?'checked':''} ${dis}> pide curso</label>${c.q?`<label>Fecha del curso<input type="date" class="cdate" data-act="cdate" data-id="${esc(c.id)}" value="${f}" ${dis} aria-label="Fecha del curso de ${esc(c.n)}"></label><label>Vence: <b>${f?fmtD(addMonths(f,12)):'—'}</b></label><label>Si no lo tiene<select data-act="cmode" data-id="${esc(c.id)}" ${dis} aria-label="Regla de ${esc(c.n)}"><option value="warn" ${cmode(c.id)!=='block'?'selected':''}>Avisar</option><option value="block" ${cmode(c.id)==='block'?'selected':''}>No dejar poner</option></select></label>`:''}</th>`};
+  const td=(p,c)=>{if(!c.q)return '<td class="rest">–</td>';const r=(cfg.courses[c.id]||{})[p.id];const st=courseStatus(p.id,c.id);const k=c.id+'|'+p.id;
+    let sub='';if(r&&r.ok){if(editDate===k)sub=`<input type="date" class="cdate" data-act="pdate" data-p="${esc(p.id)}" data-c="${esc(c.id)}" value="${isDate(r.f)?r.f:''}" aria-label="Fecha de ${esc(p.n)}">`;
+      else{const own=r.f!==courseDate(c)||!isDate(r.f);const txt=own?(isDate(r.f)?fmtD(r.f):'sin fecha'):'';sub=canWrite?`<button class="pd" data-act="editdate" data-k="${esc(k)}" title="Cambiar la fecha de ${esc(p.n)}">${txt||'✎'}</button>`:(txt?`<span class="pd">${txt}</span>`:'')}}
+    return `<td><button class="cs ${st==='ok'?'ok':'no'}" data-act="cs" data-p="${esc(p.id)}" data-c="${esc(c.id)}" ${dis} aria-label="${esc(p.n)} curso ${esc(c.n)}: ${st==='ok'?'sí':st==='exp'?'vencido':'no'}">${st==='ok'?'✔':'✘'}${st==='exp'?'<small>vencido</small>':''}</button>${sub}</td>`};
+  const mx=`<div class="mx"><table><thead><tr><th>Persona</th>${cl.map(th).join('')}</tr></thead><tbody>${ppl.map(p=>`<tr><td><span class="chip p" style="--h:${p.h};cursor:default">${esc(p.n)}</span></td>${cl.map(c=>td(p,c)).join('')}</tr>`).join('')}</tbody></table></div>`;
   const cx=cfg.cx||[];
-  return `<div class="page">${expCard()}<div class="card"><h2>Cursos por cliente</h2><p>Toca una celda para cambiar entre "?" (sin dato), "Sí" y "No". Solo los clientes marcados como "pide curso" generan avisos. Hay clientes que no piden curso: deja la casilla vacía.</p>
-  <div class="rowf"><b>Si falta el curso:</b><span class="seg"><button data-act="mode" data-v="warn" aria-pressed="${cfg.mode!=='block'}">Avisar y dejar poner</button><button data-act="mode" data-v="block" aria-pressed="${cfg.mode==='block'}">No dejar poner</button></span>
-  <label><input type="checkbox" data-act="inact" ${showInactive?'checked':''}> ver personal inactivo</label><label><input type="checkbox" data-act="allcl" ${showAllClients?'checked':''}> ver todos los clientes</label></div>${mx}</div>
+  return `<div class="page">${expCard()}<div class="card"><h2>Cursos por cliente</h2><p>Escribe la <b>fecha del curso</b> arriba de cada cliente y toca la celda de quien asistió (✔). Vale 12 meses. Para renovar: cambia la fecha de arriba y toca a quienes asistieron. La fecha propia de una persona se cambia con ✎.</p>
+  <div class="rowf"><label><input type="checkbox" data-act="inact" ${showInactive?'checked':''}> ver personal inactivo</label><label><input type="checkbox" data-act="allcl" ${showAllClients?'checked':''}> ver todos los clientes</label></div>${mx}</div>
   <div class="card"><h2>Hoja "Cursos" del Excel</h2><p>Estos son los nombres completos de tu hoja. Ya vinculé a quienes se identifican con certeza por su nombre. Elige quién es cada uno de los demás y se cargan sus fechas. Las celdas vacías en el Excel se cuentan como "No".</p>
   <div class="mx"><table><thead><tr><th>Nombre completo</th><th>Cursos con fecha</th><th>Es</th></tr></thead><tbody>${cx.map((x,i)=>`<tr><td>${esc(x.full)}</td><td style="text-align:left;white-space:normal">${Object.keys(x.c).map(k=>esc((cfg.clients.find(c=>c.id===k)||{n:k}).n)).join(', ')||'ninguno'}</td><td><select data-act="link" data-i="${i}" ${canWrite?'':'disabled'}><option value="">Sin vincular</option>${cfg.people.map(p=>`<option value="${esc(p.id)}" ${x.link===p.id?'selected':''}>${esc(p.n)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div></div>`}
 function renderCatalog(){
@@ -538,7 +549,7 @@ function renderHelp(){
   <h3>Copiar para ahorrar tiempo</h3><ul><li><b>Copiar semana anterior</b>: llena la semana con lo de la semana pasada; después solo mueves lo que cambió.</li><li><b>copiar →</b> en el encabezado de un día: lo copia al día siguiente.</li><li>La flecha <b>→</b> dentro de una celda: copia solo ese proyecto al día siguiente.</li><li>Arrastrar con <kbd>Shift</kbd> a otro día copia la ficha en lugar de moverla.</li></ul>
   <h3>Proyectos de la semana</h3><ul><li>Pulsa <b>+ Proyecto</b> arriba del tablero, elige un proyecto y pulsa <b>Agregar</b> o <b>Quitar</b>. Los que ya están en la semana llevan ✓.</li><li>Para un proyecto nuevo, escribe su nombre y pulsa <b>Crear y agregar</b>.</li></ul>
   <h3>Descansos, almacén, curso y falta</h3><p>Son renglones al final del tablero. Arrastra ahí a quien no sale a obra ese día. Checo está marcado como almacén y normalmente descansa el domingo.</p>
-  <h3>Cursos</h3><ul><li>En la pestaña <b>Cursos</b> marca qué clientes piden curso y quién lo tiene (toca la celda: ?, Sí, No).</li><li>Si pones a alguien sin curso, su ficha muestra un punto rojo y el botón de avisos lo cuenta.</li><li>Puedes elegir entre <b>Avisar y dejar poner</b> o <b>No dejar poner</b>.</li><li>Arriba de la pestaña se listan los cursos por vencer: un aviso un mes antes y otro 15 días antes. La vigencia (12 meses por defecto) se cambia por cliente.</li></ul>
+  <h3>Cursos</h3><ul><li>En la pestaña <b>Cursos</b> marca qué clientes piden curso y escribe la <b>fecha del curso</b>. Vence solo a los 12 meses.</li><li>Toca la celda de quien lo tiene: ✔ sí, ✘ no. Al vencer pasa sola a ✘ <b>vencido</b>.</li><li>Si alguien lo tomó otro día, cambia su fecha con ✎.</li><li>En cada cliente eliges <b>Avisar</b> o <b>No dejar poner</b> a quien no lo tenga.</li><li>Sin curso o vencido, la ficha muestra un punto rojo y el botón de avisos lo cuenta.</li><li>Arriba de la pestaña se listan los cursos por vencer: un aviso un mes antes y otro 15 días antes.</li></ul>
   <h3>Proyectos pendientes</h3><ul><li>En la pestaña <b>Pendientes</b> anotas los trabajos por programar: proyecto, cliente, área, sistema, fecha sugerida, días y gente.</li><li>Cuando ya tengan fecha, <b>Pasar al tablero</b> agrega el proyecto a la semana de esa fecha y te lleva ahí para asignarle gente.</li><li>Después puedes marcarlo como hecho. Los pendientes no estorban a la asignación: viven aparte.</li></ul>
   <h3>Resumen por persona y día</h3><ul><li>En la pestaña <b>Resumen</b> ves a dónde fue cada quien cada día de la semana, con los días en obra.</li><li><b>Imprimir PDF</b> lo descarga en hoja carta horizontal. <b>Copiar texto</b> lo deja listo para pegar en WhatsApp.</li></ul>
   <h3>En el celular</h3><ul><li>En el Tablero, el botón <b>Día</b> muestra un día a la vez, con los proyectos y la gente. Es lo más cómodo para consultar desde el teléfono. Para mover fichas usa la vista <b>Semana</b>.</li></ul>
@@ -600,7 +611,7 @@ window.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag)endDrag(false)})
 app.addEventListener('click',async e=>{
   const ce=e.target;if(canWrite&&ce.classList&&ce.classList.contains('cell')&&(ce.dataset.cont||'').startsWith('c:')&&!ce.querySelector('.chip')){togglePlan(ce.dataset.cont.slice(2),ce.dataset.day);return}
   const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
-  if(['pname','pact','palm','prname','prcl','mname','mfrom','vname','link','req','vact','vig','pf'].includes(a))return;
+  if(['pname','pact','palm','prname','prcl','mname','mfrom','vname','link','req','vact','cdate','cmode','pdate','pf'].includes(a))return;
   if(a==='tab'){tab=b.dataset.v;render()}
   else if(a==='wk'){const v=+b.dataset.v;weekStart=v===0?weekStartOf(iso(new Date())):addDays(weekStart,7*v);dayIdx=null;render()}
   else if(a==='alerts'){showAlerts=!showAlerts;render()}
@@ -617,8 +628,12 @@ app.addEventListener('click',async e=>{
     if(!pr){const cn=v.replace(/\s+(I|II|III|IV)$/,'');saveCfg(n=>{let c=n.clients.find(x=>x.n===cn);if(!c){c={id:slug(cn)||id,n:cn,q:0};n.clients.push(c)}n.projects.push({id,n:v,c:c.id})})}
     const r=rowsOf(weekStart).slice();if(!r.includes(id)){r.push(id);saveWeek(weekStart,{rows:r,n:weekNo(weekStart)})}render()}
   else if(a==='delrow'){removeRow(b.dataset.pid)}
-  else if(a==='cs'){const p=b.dataset.p,c=b.dataset.c;saveCfg(n=>{n.courses[c]=n.courses[c]||{};const r=n.courses[c][p];if(!r)n.courses[c][p]={ok:1};else if(r.ok)n.courses[c][p]={ok:0};else delete n.courses[c][p]})}
-  else if(a==='mode'){saveCfg(n=>{n.mode=b.dataset.v})}
+  else if(a==='cs'){const p=b.dataset.p,c=b.dataset.c;const cl=cfg.clients.find(x=>x.id===c);const f=courseDate(cl);const r=(cfg.courses[c]||{})[p];const st=courseStatus(p,c);
+    if(!f&&!(r&&isDate(r.f))){toast('Primero escribe la fecha del curso arriba de '+cl.n+'.');return}
+    let nr;if(st==='ok'){if(f&&(!isDate(r.f)||r.f<f)){if(confirm(`${person(p).n}: ¿actualizar su curso de ${cl.n} al ${fmtD(f)}?\n(Cancelar = no cambiar nada. Para ponerle ✘, primero actualiza y vuelve a tocar.)`))nr={ok:1,f};else return}else nr=Object.assign({},r,{ok:0})}
+    else{const old=r&&isDate(r.f)?r.f:'';const nf=old>f?old:f;if(addMonths(nf,12)<iso(new Date())){toast('Esa fecha ya venció. Cambia la fecha del curso arriba de '+cl.n+'.');return}nr={ok:1,f:nf}}
+    editDate=null;saveCfg(n=>{n.courses[c]=n.courses[c]||{};n.courses[c][p]=nr;const k=n.clients.find(x=>x.id===c);if(!isDate(k.f)&&f)k.f=f})}
+  else if(a==='editdate'){editDate=b.dataset.k;render()}
   else if(a==='addp'){const v=document.getElementById('np').value.trim().toUpperCase();if(!v)return;saveCfg(n=>{n.people.push({id:slug(v)+'_'+Date.now().toString(36).slice(-3),n:v,a:1,h:Math.floor(Math.random()*360),r:''})})}
   else if(a==='addpr'){const v=document.getElementById('npr').value.trim().toUpperCase();if(!v)return;const cn=(document.getElementById('ncl').value.trim()||v.replace(/\s+(I|II|III)$/,'')).toUpperCase();saveCfg(n=>{let c=n.clients.find(x=>x.n===cn);if(!c){c={id:slug(cn),n:cn,q:0};n.clients.push(c)}n.projects.push({id:'p_'+slug(v)+'_'+Date.now().toString(36).slice(-3),n:v,c:c.id})})}
   else if(a==='addm'){const v=document.getElementById('nm').value.trim();if(!v)return;saveCfg(n=>{n.machines.push({id:'m_'+slug(v)+'_'+Date.now().toString(36).slice(-3),n:v,from:''})})}
@@ -651,7 +666,9 @@ app.addEventListener('change',e=>{
   else if(a==='mfrom')saveCfg(n=>{n.machines.find(p=>p.id===id).from=v});
   else if(a==='vname')saveCfg(n=>{if(v.trim())n.vehicles.find(p=>p.id===id).n=v.trim()});
   else if(a==='vact')saveCfg(n=>{const x=n.vehicles.find(p=>p.id===id);if(v)delete x.x;else x.x=1});
-  else if(a==='vig')saveCfg(n=>{const c=n.clients.find(k=>k.id===id);const q=parseInt(v,10);c.vig=isNaN(q)?12:Math.max(0,Math.min(60,q))});
+  else if(a==='cdate'){if(isDate(v))saveCfg(n=>{n.clients.find(k=>k.id===id).f=v})}
+  else if(a==='cmode')saveCfg(n=>{n.clients.find(k=>k.id===id).mode=v});
+  else if(a==='pdate'){if(isDate(v)){const p=b.dataset.p,c=b.dataset.c;editDate=null;saveCfg(n=>{n.courses[c][p]={ok:1,f:v}})}}
   else if(a==='det'){const w=weekDoc();w.det=w.det||{};const pid=b.dataset.pid;const x=Object.assign({},w.det[pid]||{});const t=v.trim();if(t)x[b.dataset.k]=t;else delete x[b.dataset.k];if(Object.keys(x).length)w.det[pid]=x;else delete w.det[pid];saveWeek(weekStart,w)}
   else if(a==='note'){const w=clone(weeksDocs.get(weekStart)||{rows:rowsOf(weekStart),n:weekNo(weekStart)});w.notes=w.notes||{};const pid=b.dataset.pid;const l=(w.notes[pid]||['','']).slice();l[+b.dataset.k]=v.trim();if(l.some(Boolean))w.notes[pid]=l;else delete w.notes[pid];saveWeek(weekStart,w)}
   else if(a==='pf'){const k=b.dataset.k;savePend(id,{[k]:(k==='n'||k==='cl')?v.trim().toUpperCase():v.trim()})}
