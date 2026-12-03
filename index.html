@@ -205,6 +205,27 @@ details summary{cursor:pointer;margin:6px 0}
   .hint{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* compacto: mas obras a la vista */
+.bar{padding:4px 16px;gap:4px 12px}
+.logo{height:30px;padding:2px 5px}
+.brand{font-size:18px}
+.brand small{margin-top:1px;font-size:10px}
+.tab{padding:4px 10px}
+.bar .btn,.bar .seg button{padding:3px 10px}
+.bar .pill{padding:2px 10px}
+.bar .brk{margin:0 -16px}
+.weeknav .weektitle{font-size:18px;min-width:0}
+.weeknav .weektitle small{display:inline;margin-left:8px}
+.dh{padding:4px 10px;gap:1px}
+.dh .n{font-size:17px;white-space:nowrap}
+.lab.prj{padding:4px 10px;gap:0;justify-content:flex-start}
+.lab.prj .nm{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}
+.lab.prj .nt{margin-top:0;padding:1px 0}
+.lab.prj .nt[data-k="1"]:placeholder-shown:not(:focus){display:none}
+.lab.prj .nt[data-k="0"]:not(:placeholder-shown)+.nt[data-k="1"]{display:block}
+.grid .cell{padding-top:4px;padding-bottom:4px}
+.addrow{padding:6px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+@media (max-width:720px){.weeknav .weektitle small{display:block;margin-left:0}}
 </style>
 </head>
 <body>
@@ -218,7 +239,7 @@ const SPECIAL = [['rest','Descansos','Sin trabajo ese día'],['alm','Almacén','
 let db=null, canWrite=true, cfg=null, cfgState='loading';
 const daysDocs=new Map(), weeksDocs=new Map(), pendDocs=new Map();
 let boardView=(window.innerWidth<720?'day':'week'), dayIdx=null, pfilter='pend';
-let tab='board', weekStart=null, pinned=true, showInactive=false, showAllClients=false, showAlerts=false, dragging=null, pendingRender=false;
+let tab='board', weekStart=null, pinned=true, showInactive=false, showAllClients=false, showAlerts=false, showAdd=false, dragging=null, pendingRender=false;
 const app=document.getElementById('app');
 
 /* ---------- utilidades ---------- */
@@ -469,7 +490,7 @@ function renderBoard(){
   let top=`<div class="grid"><div class="lab free" style="border-left-color:var(--accent);background:var(--panel)"><b>Semana ${weekNo(weekStart)}</b><span>vie a jue</span></div>`;
   days.forEach((d,i)=>{const dt=pdate(d);const day=D[i];const ns=new Set();Object.values(day.cells).forEach(c=>(c.p||[]).forEach(x=>ns.add(x)));const n=ns.size;
     const free=cfg.people.filter(p=>p.a&&!placed(day,'p',p.id)).length;
-    top+=`<div class="dh ${d===today?'today':''}"><div class="n">${DOW[dt.getDay()]} ${dt.getDate()}</div><div class="m">${MONTHS[dt.getMonth()]}</div><div class="c"><span>${n} en obra · ${free} libres</span><button data-act="copyday" data-i="${i}" title="Copia este día al siguiente">copiar →</button></div></div>`});
+    top+=`<div class="dh ${d===today?'today':''}"><div class="n">${DOW[dt.getDay()]} ${dt.getDate()} ${MONTHS[dt.getMonth()].slice(0,3)}</div><div class="c"><span>${n} en obra · ${free} libres</span><button data-act="copyday" data-i="${i}" title="Copia este día al siguiente">copiar →</button></div></div>`});
   top+='</div>';
   let dock=`<div class="grid"><div class="lab free"><b>Disponibles</b><span>Personal, máquinas y camionetas</span></div>`;
   days.forEach((d,i)=>{const day=D[i];
@@ -481,7 +502,7 @@ function renderBoard(){
   let body='<div class="grid">';
   rows.forEach(pid=>{const pr=project(pid);if(!pr)return;const cl=cfg.clients.find(c=>c.id===pr.c);let tot=0;D.forEach(x=>{const c=x.cells[pid];if(c)tot+=(c.p||[]).length+(c.m||[]).length+(c.v||[]).length});
     const nts=((weeksDocs.get(weekStart)||{}).notes||{})[pid]||['',''];const PL=(weeksDocs.get(weekStart)||{}).plan||{};
-    body+=`<div class="lab"><b>${esc(pr.n)}</b>${cl&&cl.q?`<span class="cur" title="Pide curso ${esc(cl.n)}">🎓 Curso ${esc(cl.n)}</span>`:''}${[0,1].map(k=>canWrite?`<input class="nt" data-act="note" data-pid="${esc(pid)}" data-k="${k}" maxlength="45" placeholder="Trabajo a realizar…" value="${esc(nts[k]||'')}" aria-label="Nota ${k+1} de ${esc(pr.n)}">`:(nts[k]?`<span class="ntx">${esc(nts[k])}</span>`:'')).join('')}</div>`;
+    body+=`<div class="lab prj"><div class="nm"><b>${esc(pr.n)}</b>${cl&&cl.q?`<span class="cur" title="Pide curso ${esc(cl.n)}">🎓 Curso ${esc(cl.n)}</span>`:''}</div>${[0,1].map(k=>canWrite?`<input class="nt" data-act="note" data-pid="${esc(pid)}" data-k="${k}" maxlength="45" placeholder="Trabajo a realizar…" value="${esc(nts[k]||'')}" aria-label="Nota ${k+1} de ${esc(pr.n)}">`:(nts[k]?`<span class="ntx">${esc(nts[k])}</span>`:'')).join('')}</div>`;
     days.forEach((d,i)=>{const c=D[i].cells[pid];const inf=(D[i].inf||[]).includes(pid);
       const pl=(c&&((c.p||[]).length||(c.m||[]).length||(c.v||[]).length))||(PL[pid]||[]).includes(d);
       body+=`<div class="cell ${inf?'inf':''} ${pl?'pl':''}" data-day="${d}" data-cont="c:${esc(pid)}">${c?(c.v||[]).map(x=>chipV(x,d,'c:'+pid)).join('')+(c.m||[]).map(x=>chipM(x,d,'c:'+pid)).join('')+(c.p||[]).map(x=>chipP(x,d,'c:'+pid,ordNum(D[i],x,pid))).join(''):''}${c?`<button class="cp" data-act="copycell" data-day="${d}" data-pid="${esc(pid)}" title="Copiar al día siguiente">→</button>`:''}</div>`})});
@@ -489,10 +510,9 @@ function renderBoard(){
   body+='</div>';
   const avail=cfg.projects.filter(p=>!rows.includes(p.id)&&!p.x);
   const empty=!rows.length&&!D.some(x=>SPECIAL.some(s=>x[s[0]].length));
-  return `${showAlerts?`<div class="alerts"><b>Revisión de la semana</b>${alerts.length?'<ul>'+alerts.map(a=>`<li style="color:${a.lvl==='bad'?'var(--bad)':'inherit'}">${esc(a.t)}</li>`).join('')+'</ul>':'<p style="margin:4px 0">Sin avisos.</p>'}</div>`:''}
-  <div class="wrap" id="wrap"><div class="top">${top}</div>${body}<div class="dock ${pinned?'':'nofix'}">${dock}</div></div>
-  <div class="addrow">${canWrite?`<b>Agregar o quitar proyecto:</b><select id="addsel" aria-label="Proyecto"><option value="">Elige un proyecto…</option>${cfg.projects.filter(p=>!p.x).slice().sort((a,b)=>a.n.localeCompare(b.n)).map(p=>`<option value="${esc(p.id)}">${rows.includes(p.id)?'✓ ':''}${esc(p.n)}</option>`).join('')}</select><button class="btn primary" data-act="addrow">Agregar</button><button class="btn danger" data-act="rmrow">Quitar</button><span style="color:var(--muted)">o crea uno:</span><input type="text" id="newproj" placeholder="Nombre del proyecto nuevo" aria-label="Proyecto nuevo"><button class="btn" data-act="newrow">Crear y agregar</button>`:''}${empty&&canWrite?`<button class="btn" data-act="copyprev">Copiar semana anterior</button><button class="btn" data-act="seedalm">Poner almacén (descansa domingo)</button>`:''}<span class="empty">Semana vacía: empieza copiando la anterior.</span>${bad?'':''}</div>
-  <div class="hint">Arrastra una ficha a otro proyecto o día. Con Shift al soltar: en otro día copia la ficha; en el mismo día la pone en un segundo trabajo (①, ②). Soltar en "Disponibles" (abajo) la libera. Pica un espacio vacío de una celda para marcar ese día como planeado (verde). Las máquinas y camionetas se mueven igual.</div>`.replace(empty&&canWrite?'':'<span class="empty">Semana vacía: empieza copiando la anterior.</span>','')}
+  const addbar=canWrite&&(showAdd||empty)?`<div class="addrow"><b>Agregar o quitar proyecto:</b><select id="addsel" aria-label="Proyecto"><option value="">Elige un proyecto…</option>${cfg.projects.filter(p=>!p.x).slice().sort((a,b)=>a.n.localeCompare(b.n)).map(p=>`<option value="${esc(p.id)}">${rows.includes(p.id)?'✓ ':''}${esc(p.n)}</option>`).join('')}</select><button class="btn primary" data-act="addrow">Agregar</button><button class="btn danger" data-act="rmrow">Quitar</button><span style="color:var(--muted)">o crea uno:</span><input type="text" id="newproj" placeholder="Nombre del proyecto nuevo" aria-label="Proyecto nuevo"><button class="btn" data-act="newrow">Crear y agregar</button>${empty?`<button class="btn" data-act="copyprev">Copiar semana anterior</button><button class="btn" data-act="seedalm">Poner almacén (descansa domingo)</button><span class="empty">Semana vacía: empieza copiando la anterior.</span>`:''}</div>`:'';
+  return `${addbar}${showAlerts?`<div class="alerts"><b>Revisión de la semana</b>${alerts.length?'<ul>'+alerts.map(a=>`<li style="color:${a.lvl==='bad'?'var(--bad)':'inherit'}">${esc(a.t)}</li>`).join('')+'</ul>':'<p style="margin:4px 0">Sin avisos.</p>'}</div>`:''}
+  <div class="wrap" id="wrap"><div class="top">${top}</div>${body}<div class="dock ${pinned?'':'nofix'}">${dock}</div></div>`}
 function renderCourses(){
   const cl=cfg.clients.filter(c=>showAllClients||c.q);const ppl=cfg.people.filter(p=>showInactive||p.a);
   const mx=`<div class="mx"><table><thead><tr><th>Persona</th>${cl.map(c=>`<th>${esc(c.n)}<label><input type="checkbox" data-act="req" data-id="${esc(c.id)}" ${c.q?'checked':''} ${canWrite?'':'disabled'}> pide curso</label>${c.q?`<label>vigencia <input type="number" class="vig" min="0" max="60" data-act="vig" data-id="${esc(c.id)}" value="${vigOf(c)}" ${canWrite?'':'disabled'} aria-label="Vigencia en meses de ${esc(c.n)}"> meses</label>`:''}</th>`).join('')}</tr></thead><tbody>${ppl.map(p=>`<tr><td><span class="chip p" style="--h:${p.h};cursor:default">${esc(p.n)}</span></td>${cl.map(c=>{const r=(cfg.courses[c.id]||{})[p.id];const st=!c.q&&!r?'':r?(r.ok?'ok':'no'):'unk';const lab=r?(r.ok?'Sí':'No'):'?';return `<td><button class="cs ${st||'unk'}" data-act="cs" data-p="${esc(p.id)}" data-c="${esc(c.id)}" ${canWrite?'':'disabled'} aria-label="${esc(p.n)} curso ${esc(c.n)}: ${lab}">${lab}${r&&r.f?`<small>${esc(r.f)}</small>`:''}</button></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -513,10 +533,10 @@ function renderCatalog(){
   <div class="card"><h2>Camionetas</h2>${cfg.vehicles.map(v=>`<div class="rowf"><input type="text" value="${esc(v.n)}" data-act="vname" data-id="${esc(v.id)}" ${dis} aria-label="Camioneta"><label><input type="checkbox" data-act="vact" data-id="${esc(v.id)}" ${v.x?'':'checked'} ${dis}> activa</label></div>`).join('')}<div class="rowf"><input type="text" id="nv" placeholder="Nueva camioneta" ${dis}><button class="btn primary" data-act="addv" ${dis}>Agregar camioneta</button></div></div></div></div></div>`}
 function renderHelp(){
   return `<div class="page"><div class="card help"><h2>Cómo funciona</h2><p>Guía rápida del tablero. Todo lo que cambias se guarda solo y lo ven al momento quienes tienen el enlace.</p>
-  <h3>Mover fichas</h3><ul><li>Arrastra una ficha (persona, máquina o camioneta) al proyecto y día donde va.</li><li>Una persona, máquina o camioneta solo puede estar en un lugar por día; si la mueves, sale del lugar donde estaba.</li><li>Para liberar una ficha, arrástrala al renglón <b>Disponibles</b> de abajo.</li></ul>
+  <h3>Mover fichas</h3><ul><li>Arrastra una ficha (persona, máquina o camioneta) al proyecto y día donde va.</li><li>Una persona, máquina o camioneta solo puede estar en un lugar por día; si la mueves, sale del lugar donde estaba.</li><li>Para liberar una ficha, arrástrala al renglón <b>Disponibles</b> de abajo.</li><li>Pica un espacio vacío de una celda para marcar ese día como <b>planeado</b> (verde).</li></ul>
   <h3>Doble trabajo el mismo día</h3><ul><li>Si alguien termina un trabajo y luego se va a otro, arrastra su ficha al segundo proyecto manteniendo <kbd>Shift</kbd>.</li><li>La ficha queda en los dos con un número: <b>①</b> primero, <b>②</b> después. Toca el número para cambiar el orden.</li><li>Esa persona cuenta una sola vez en el resumen del día, y en el PDF sale como "(1°)" y "(2°)".</li></ul>
   <h3>Copiar para ahorrar tiempo</h3><ul><li><b>Copiar semana anterior</b>: llena la semana con lo de la semana pasada; después solo mueves lo que cambió.</li><li><b>copiar →</b> en el encabezado de un día: lo copia al día siguiente.</li><li>La flecha <b>→</b> dentro de una celda: copia solo ese proyecto al día siguiente.</li><li>Arrastrar con <kbd>Shift</kbd> a otro día copia la ficha en lugar de moverla.</li></ul>
-  <h3>Proyectos de la semana</h3><ul><li>Abajo del tablero elige un proyecto y pulsa <b>Agregar</b> o <b>Quitar</b>. Los que ya están en la semana llevan ✓.</li><li>Para un proyecto nuevo, escribe su nombre y pulsa <b>Crear y agregar</b>.</li></ul>
+  <h3>Proyectos de la semana</h3><ul><li>Pulsa <b>+ Proyecto</b> arriba del tablero, elige un proyecto y pulsa <b>Agregar</b> o <b>Quitar</b>. Los que ya están en la semana llevan ✓.</li><li>Para un proyecto nuevo, escribe su nombre y pulsa <b>Crear y agregar</b>.</li></ul>
   <h3>Descansos, almacén, curso y falta</h3><p>Son renglones al final del tablero. Arrastra ahí a quien no sale a obra ese día. Checo está marcado como almacén y normalmente descansa el domingo.</p>
   <h3>Cursos</h3><ul><li>En la pestaña <b>Cursos</b> marca qué clientes piden curso y quién lo tiene (toca la celda: ?, Sí, No).</li><li>Si pones a alguien sin curso, su ficha muestra un punto rojo y el botón de avisos lo cuenta.</li><li>Puedes elegir entre <b>Avisar y dejar poner</b> o <b>No dejar poner</b>.</li><li>Arriba de la pestaña se listan los cursos por vencer: un aviso un mes antes y otro 15 días antes. La vigencia (12 meses por defecto) se cambia por cliente.</li></ul>
   <h3>Proyectos pendientes</h3><ul><li>En la pestaña <b>Pendientes</b> anotas los trabajos por programar: proyecto, cliente, área, sistema, fecha sugerida, días y gente.</li><li>Cuando ya tengan fecha, <b>Pasar al tablero</b> agrega el proyecto a la semana de esa fecha y te lleva ahí para asignarle gente.</li><li>Después puedes marcarlo como hecho. Los pendientes no estorban a la asignación: viven aparte.</li></ul>
@@ -539,7 +559,7 @@ function render(){
   <div class="tabs" role="tablist">${[['board','Tablero'],['det','Detalles'],['pend','Pendientes'],['sum','Resumen'],['courses','Cursos'],['catalog','Catálogo'],['help','Cómo funciona']].map(([k,n])=>`<button class="tab" role="tab" data-act="tab" data-v="${k}" aria-selected="${tab===k}">${n}</button>`).join('')}</div>
   ${(tab==='board'||tab==='sum'||tab==='det')?`<div class="brk"></div><div class="weeknav"><button class="btn" data-act="wk" data-v="-1" aria-label="Semana anterior">◀</button><div class="weektitle">Semana ${weekNo(weekStart)}<small>${rangeText(weekStart)}</small></div><button class="btn" data-act="wk" data-v="1" aria-label="Semana siguiente">▶</button><button class="btn" data-act="wk" data-v="0">Hoy</button></div>`:''}
   <div class="spacer"></div>
-  ${tab==='board'?`<div class="seg" role="group" aria-label="Vista"><button data-act="bv" data-v="week" aria-pressed="${boardView==='week'}">Semana</button><button data-act="bv" data-v="day" aria-pressed="${boardView==='day'}">Día</button></div>${ex.length?`<button class="pill ${ex.some(x=>x.lvl==='d15')?'bad':'warn'}" data-act="tab" data-v="courses">${ex.length} curso${ex.length===1?'':'s'} por vencer</button>`:''}<button class="pill ${bad?'bad':'ok'}" data-act="alerts">${bad?bad+' sin curso':alerts.length?alerts.length+' avisos':'Sin avisos'}</button>${boardView==='week'?`<label class="pill"><input type="checkbox" data-act="pin" ${pinned?'checked':''}> Disponibles fijos</label>`:''}<button class="btn" data-act="print">Imprimir</button>${canWrite?`<button class="btn" data-act="copyprev">Copiar semana anterior</button>`:''}`:tab==='sum'?`<button class="btn primary" data-act="printsum">Imprimir PDF</button><button class="btn" data-act="copysum">Copiar texto</button>`:''}</div>
+  ${tab==='board'?`<div class="seg" role="group" aria-label="Vista"><button data-act="bv" data-v="week" aria-pressed="${boardView==='week'}">Semana</button><button data-act="bv" data-v="day" aria-pressed="${boardView==='day'}">Día</button></div>${ex.length?`<button class="pill ${ex.some(x=>x.lvl==='d15')?'bad':'warn'}" data-act="tab" data-v="courses">${ex.length} curso${ex.length===1?'':'s'} por vencer</button>`:''}<button class="pill ${bad?'bad':'ok'}" data-act="alerts">${bad?bad+' sin curso':alerts.length?alerts.length+' avisos':'Sin avisos'}</button>${boardView==='week'?`<label class="pill"><input type="checkbox" data-act="pin" ${pinned?'checked':''}> Disponibles fijos</label>`:''}<button class="btn" data-act="print">Imprimir</button>${canWrite?`<button class="btn" data-act="copyprev">Copiar semana anterior</button>${boardView==='week'?`<button class="btn primary" data-act="toggleadd" aria-expanded="${showAdd}">${showAdd?'✕ Cerrar':'+ Proyecto'}</button>`:''}`:''}`:tab==='sum'?`<button class="btn primary" data-act="printsum">Imprimir PDF</button><button class="btn" data-act="copysum">Copiar texto</button>`:''}</div>
   ${canWrite?'':'<div class="banner">Modo lectura: puedes ver todo el tablero, pero solo los editores pueden mover fichas y guardar cambios.</div>'}`;
   app.innerHTML=head+'<main>'+(tab==='board'?renderBoard():tab==='det'?renderDet():tab==='pend'?renderPend():tab==='sum'?renderSum():tab==='courses'?renderCourses():tab==='help'?renderHelp():renderCatalog())+'</main>';
   const w=document.getElementById('wrap');if(w){w.scrollLeft=sl;w.scrollTop=st}}
@@ -584,6 +604,7 @@ app.addEventListener('click',async e=>{
   if(a==='tab'){tab=b.dataset.v;render()}
   else if(a==='wk'){const v=+b.dataset.v;weekStart=v===0?weekStartOf(iso(new Date())):addDays(weekStart,7*v);dayIdx=null;render()}
   else if(a==='alerts'){showAlerts=!showAlerts;render()}
+  else if(a==='toggleadd'){showAdd=!showAdd;render()}
   else if(a==='copyprev'){copyPrevWeek()}
   else if(a==='print'){printWeek(b)}
   else if(a==='seedalm'){seedAlmacen()}
